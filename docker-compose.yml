@@ -1,0 +1,71 @@
+# ==============================================================================
+# ClimaFlow Full-Stack Infrastructure
+# ==============================================================================
+services:
+  influxdb:
+    image: influxdb:2.7
+    container_name: influxdb_db
+    ports:
+      - "8086:8086"
+    volumes:
+      - influxdb_data:/var/lib/influxdb2 # PERSIST DATA
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=admin
+      - DOCKER_INFLUXDB_INIT_PASSWORD=adminpassword # USE THIS TO LOGIN
+      - DOCKER_INFLUXDB_INIT_ORG=climaflow_org
+      - DOCKER_INFLUXDB_INIT_BUCKET=climaflow
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=my-super-secret-auth-token
+    networks:
+      - bigdata_net
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  spark_job:
+    image: apache/spark:3.5.1
+    container_name: spark_processor
+    user: root
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    volumes:
+      - .:/opt/spark/work-dir
+      - ./data:/opt/spark/work-dir/data # EXPLICIT DATA MOUNT
+    networks:
+      - bigdata_net
+    command: >
+      bash -c "/opt/spark/bin/spark-submit 
+      --master 'local[*]' 
+      --class com.bigdata.climate.WeatherEnergyProcessor 
+      /opt/spark/work-dir/target/scala-2.12/ClimaFlow-assembly-1.0.0.jar"
+
+  streamlit_ui:
+    image: python:3.11-slim
+    container_name: streamlit_dashboard
+    ports:
+      - "8501:8501"
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    volumes:
+      - ./ui:/app
+      - ./data:/data # MATCHES PYTHON CODE PATH
+    working_dir: /app
+    environment:
+      - INFLUXDB_URL=http://influxdb:8086
+      - INFLUXDB_TOKEN=my-super-secret-auth-token
+      - INFLUXDB_ORG=climaflow_org
+      - INFLUXDB_BUCKET=climaflow
+    networks:
+      - bigdata_net
+    command: bash -c "pip install -r requirements.txt && streamlit run dashboard.py"
+
+networks:
+  bigdata_net:
+    driver: bridge
+
+volumes:
+  influxdb_data: # PERSISTENT STORAGE

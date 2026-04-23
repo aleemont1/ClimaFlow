@@ -1,0 +1,20 @@
+# Use a lightweight Python image optimized for production
+FROM python:3.10-slim
+
+# Set the working directory inside the container
+WORKDIR /app
+
+# Copy ONLY the requirements first to leverage Docker layer caching
+COPY ui/requirements.txt .
+
+# Install the necessary Python packages
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy the UI directory containing dashboard.py
+COPY ui/ ui/
+
+# Expose the default Streamlit port
+EXPOSE 8501
+
+# Command to boot the Streamlit server bound to all network interfaces
+CMD ["streamlit", "run", "ui/dashboard.py", "--server.address=0.0.0.0"]
